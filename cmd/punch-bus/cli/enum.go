@@ -73,7 +73,7 @@ func init() {
 	enumNamespacesCmd.MarkFlagRequired("wordlist")
 	enumNamespacesCmd.Flags().StringP("method", "m", "dns", "Probe method: dns or https (default: dns)")
 	enumNamespacesCmd.Flags().IntP("threads", "t", 50, "Number, of concurrent threads (default: 50)")
-	enumNamespacesCmd.Flags().IntP("timeout", "to", 5, "HTTP timeout in seconds (default: 5)")
+	enumNamespacesCmd.Flags().Int("timeout", 5, "HTTP timeout in seconds (default: 5)")
 	enumNamespacesCmd.Flags().StringP("prefix", "p", "", "Prefix to prepend")
 	enumNamespacesCmd.Flags().StringP("suffix", "s", "", "Suffix to append")
 	enumNamespacesCmd.Flags().StringP("output", "o", "", "Save results to JSON")
