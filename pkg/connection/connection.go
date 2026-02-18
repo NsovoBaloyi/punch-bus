@@ -145,7 +145,7 @@ func (c *SBConnection) getCredential() (*azidentity.DefaultAzureCredential, erro
 	cred, err := azidentity.NewDefaultAzureCredential(nil)
 	if err != nil {
 
-		gologger.Fatal().Msgf("Error creating credential: %s", err)
+		gologger.Error().Msgf("Error creating credential: %s", err)
 		//return nil, fmt.Errorf("default credential: %w", err)
 	}
 	return cred, nil
