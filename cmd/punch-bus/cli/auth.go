@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+
 	"github.com/NsovoBaloyi/punch-bus/pkg/auth"
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/projectdiscovery/gologger"
@@ -17,8 +19,20 @@ var testPermsCmd = &cobra.Command{
 	Short: "Test permissions of a Service Bus namespace using provided credentials",
 	RunE: func(cmd *cobra.Command, args []string) error {
 
-		c := conn.New()
+		gologger.Info().Msg("HERE 1")
+		c := conn.New(conn.Config{
+			Namespace:    "",
+			ConnString:   "",
+			TenantID:     "",
+			ClientID:     "",
+			ClientSecret: "",
+			SASKeyName:   "",
+			SASKey:       "",
+			DefaultCred:  false,
+		})
+		gologger.Info().Msg("HERE 2")
 		defer c.Close()
+		gologger.Info().Msg("HERE 3")
 
 		namespace, _ := cmd.Flags().GetString("namespace")
 		queue, _ := cmd.Flags().GetString("queue")
@@ -34,8 +48,10 @@ var testPermsCmd = &cobra.Command{
 			gologger.Fatal().Msg("specify --queue or --topic")
 		}
 
-		auth.TestPermissions(ctx, c, namespace, entity, entityType)
+		gologger.Info().Msg("HERE 4")
+		auth.TestPermissions(context.Background(), c, namespace, entity, entityType)
 
+		gologger.Info().Msg("HERE 5")
 		return nil
 	},
 }
@@ -44,7 +60,7 @@ func init() {
 	rootCmd.AddCommand(authCmd)
 	authCmd.AddCommand(testPermsCmd)
 
-	testPermsCmd.Flags().StringP("namespace", "ns", "", "Service Bus namespace")
+	testPermsCmd.Flags().String("namespace", "", "Service Bus namespace")
 	testPermsCmd.MarkFlagRequired("namespace")
 	testPermsCmd.Flags().StringP("queue", "q", "", "Queue name to test permissions on")
 	testPermsCmd.Flags().StringP("topic", "t", "", "Topic name to test permissions on")

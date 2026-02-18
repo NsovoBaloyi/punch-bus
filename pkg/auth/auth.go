@@ -23,17 +23,24 @@ func TestPermissions(ctx context.Context, cn *conn.SBConnection, namespace, enti
 		"manage_create_topics": false,
 	}
 
+	gologger.Info().Msg("Auth 1")
+
 	// Test Send
 	func() {
+		gologger.Info().Msg("Auth 2")
 
 		c, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
+		gologger.Info().Msg("Auth 3")
 
 		//defer func() { recover() }()
 		client, err := cn.GetClient()
+		gologger.Info().Msg("Auth 4")
 		if err != nil {
+			gologger.Info().Msg("Auth 5")
 			return
 		}
+		gologger.Info().Msgf("Auth 6 %s	", client)
 
 		sender, err := client.NewSender(entity, nil)
 
