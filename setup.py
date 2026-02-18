@@ -3,11 +3,11 @@
 import os
 from setuptools import setup, find_packages
 
-from punchbus.__init__ import __version__
+from punch_sb.__init__ import __version__
 
 # Package Info
 
-NAME = 'punch-bus'
+NAME = 'punch-sb'
 ROOT = os.path.dirname(__file__)
 
 CURRENT_PATH = os.path.abspath(os.path.dirname(__file__))
@@ -33,7 +33,7 @@ setup(
     install_requires=REQUIREMENTS,
     entry_points={
         "console_scripts": [
-            "punch-bus=punchbus.cli:main",
+            "punch-sb=punch_sb.cli:main",
         ],
     },
 )
