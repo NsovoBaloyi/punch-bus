@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	conn "github.com/NsovoBaloyi/punchsb/pkg/connection"
+	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
