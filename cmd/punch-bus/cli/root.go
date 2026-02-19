@@ -1,14 +1,24 @@
 package cli
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/NsovoBaloyi/punch-bus/globals"
+	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
 
 var (
+	namespace    string
 	connString   string
-	defaultCreds bool
+	sasKeyName   string
+	sasKey       string
+	tenantID     string
+	clientID     string
+	clientSecret string
+	defaultCred  bool
 	verbose      bool
 )
 
@@ -19,22 +29,78 @@ ______  __ __  ____   ____ |  |__          \_ |__  __ __  ______
 |  |_> >  |  /   |  \  \___|   Y  \ /_____/ | \_\ \  |  /\___ \
 |   __/|____/|___|  /\___  >___|  /         |___  /____//____  >
 |__|              \/     \/     \/              \/           \/
-	    A small utility to test Azure Servie Bus`
+	    A small utility to test Azure Service Bus`
 
 var rootCmd = &cobra.Command{
 	Use:     "punch-bus",
 	Version: globals.PUNCH_BUS_VERSION,
-	Short:   "punch-bus is a CLI tool to test Azure Service Bus",
+	Short:   "A small utility to test Azure Service Bus",
 	Long:    "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		red := color.New(color.FgGreen, color.Bold)
 		red.Println(banner)
+
+		// Env fallbacks (checked after flag parsing)
+		if v := os.Getenv("AZURE_SB_CONNECTION_STRING"); v != "" && connString == "" {
+			connString = v
+		}
+		if v := os.Getenv("AZURE_TENANT_ID"); v != "" && tenantID == "" {
+			tenantID = v
+		}
+		if v := os.Getenv("AZURE_CLIENT_ID"); v != "" && clientID == "" {
+			clientID = v
+		}
+		if v := os.Getenv("AZURE_CLIENT_SECRET"); v != "" && clientSecret == "" {
+			clientSecret = v
+		}
 	},
-	RunE: func(cmd *cobra.Command, args []string) error {
+	/*RunE: func(cmd *cobra.Command, args []string) error {
 		return cmd.Usage()
-	},
+	},*/
 }
 
 func Execute() error {
 	return rootCmd.Execute()
+}
+
+// newConn creates a new SBConnection from the global CLI flags.
+func newConn() *conn.SBConnection {
+	return conn.New(conn.Config{
+		Namespace: namespace, ConnString: connString,
+		SASKeyName: sasKeyName, SASKey: sasKey,
+		TenantID: tenantID, ClientID: clientID, ClientSecret: clientSecret,
+		DefaultCred: defaultCred,
+	})
+}
+
+// requireConn creates a connection and validates that credentials are present.
+func requireConn() (*conn.SBConnection, error) {
+	c := newConn()
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// resolveEntity picks queue or topic from the two flag values.
+func resolveEntity(queue, topic string) (entity, entityType string, err error) {
+	if queue != "" {
+		return queue, "queue", nil
+	}
+	if topic != "" {
+		return topic, "topic", nil
+	}
+	return "", "", fmt.Errorf("specify --queue or --topic")
+}
+
+func init() {
+	rootCmd.PersistentFlags().StringVarP(&namespace, "namespace", "n", "", "Azure Service Bus namespace")
+	rootCmd.PersistentFlags().StringVarP(&connString, "connection-string", "c", "", "Full connection string")
+	rootCmd.PersistentFlags().StringVar(&sasKeyName, "sas-key-name", "", "SAS policy name")
+	rootCmd.PersistentFlags().StringVar(&sasKey, "sas-key", "", "SAS key value")
+	rootCmd.PersistentFlags().StringVar(&tenantID, "tenant-id", "", "AAD tenant ID")
+	rootCmd.PersistentFlags().StringVar(&clientID, "client-id", "", "AAD client/app ID")
+	rootCmd.PersistentFlags().StringVar(&clientSecret, "client-secret", "", "AAD client secret")
+	rootCmd.PersistentFlags().BoolVar(&defaultCred, "default-cred", false, "Use DefaultAzureCredential")
+	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "Enable debug logging")
 }
