@@ -64,7 +64,7 @@ type SubscriptionInfo struct {
 	TotalMessageCount  int64
 }
 
-func EnumerateQuesues(c *conn.SBConnection) ([]QueueInfo, error) {
+func EnumerateQueues(c *conn.SBConnection) ([]QueueInfo, error) {
 
 	ac, err := c.GetAdminClient()
 	if err != nil {
