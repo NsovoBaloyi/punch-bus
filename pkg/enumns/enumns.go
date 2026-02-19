@@ -2,6 +2,7 @@ package enumns
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -19,7 +20,8 @@ import (
 
 const sbSuffix = ".servicebus.windows.net"
 
-type NSReponse struct {
+// NSResult holds the result of a namespace probe.
+type NSResult struct {
 	Namespace  string `json:"namespace"`
 	FQDN       string `json:"fqdn"`
 	Exists     bool   `json:"exists"`
@@ -28,9 +30,9 @@ type NSReponse struct {
 	Method     string `json:"method"`
 }
 
-func checkDNS(namespace string) NSReponse {
+func checkDNS(namespace string) NSResult {
 	fqdn := namespace + sbSuffix
-	result := NSReponse{
+	result := NSResult{
 		Namespace: namespace,
 		FQDN:      fqdn,
 		Method:    "dns",
@@ -41,13 +43,18 @@ func checkDNS(namespace string) NSReponse {
 		result.Exists = true
 		result.IP = ips[0]
 	}
-
 	return result
 }
 
-func checkHTTPS(namespace string, timeout time.Duration) NSReponse {
-	fqdn := namespace + sbSuffix
-	res := NSReponse{
+func checkHTTPS(namespace string, timeout time.Duration) NSResult {
+
+	fqdn := namespace
+
+	if !strings.Contains(fqdn, sbSuffix) {
+		fqdn = namespace + sbSuffix
+	}
+
+	res := NSResult{
 		Namespace: namespace,
 		FQDN:      fqdn,
 		Method:    "https",
@@ -59,7 +66,9 @@ func checkHTTPS(namespace string, timeout time.Duration) NSReponse {
 			return http.ErrUseLastResponse
 		},
 	}
-	gologger.Verbose().Msgf("Testing namespace: %s", fqdn)
+
+	//gologger.Verbose().Msgf("Testing namespace: %s", fqdn)
+
 	resp, err := client.Get("https://" + fqdn + "/")
 	if err == nil {
 		res.Exists = true
@@ -80,61 +89,57 @@ func checkHTTPS(namespace string, timeout time.Duration) NSReponse {
 	return res
 }
 
-func EnumerateNamespaces(wordlist string, method string, threads int, timeout time.Duration, prefix string, suffix string, output string) ([]NSReponse, error) {
-	// Placeholder for enumeration logic
-	// This function would contain the actual implementation for enumerating Azure Service Bus namespaces
-
+func EnumerateNamespaces(wordlist string, method string, threads int, timeout time.Duration, prefix string, suffix string, output string) ([]NSResult, error) {
 	file, err := os.Open(wordlist)
 
 	if err != nil {
-		gologger.Fatal().Msgf("Error opening wordlist: %s", err)
+		//gologger.Fatal().Msgf("Error opening wordlist: %s", err)
+		return nil, fmt.Errorf("opening wordlist: %w", err)
 	}
 	defer file.Close()
 
 	var words []string
 
-	// Read the wordlist file and populate the words slice
-	// This is a placeholder for reading the file, you would need to implement the actual reading logic
-
 	scanner := bufio.NewScanner(file)
 
 	for scanner.Scan() {
-
 		line := strings.TrimSpace(scanner.Text())
 		if line != "" && !strings.HasPrefix(line, "#") {
 			words = append(words, line)
 		}
 	}
 
-	// Apply prefix and suffix to each word and construct the full namespace
-
 	if prefix != "" || suffix != "" {
 		var modifiedWords []string
 
-		for _, word := range words {
-			modifiedWords = append(modifiedWords, prefix+word+suffix)
-			if prefix != "" {
-				modifiedWords = append(modifiedWords, word+"-"+strings.TrimRight(prefix, "-"))
-			}
-			if suffix != "" {
-				modifiedWords = append(modifiedWords, strings.TrimLeft(suffix, "-")+"-"+word)
+		seen := make(map[string]bool)
+		addUnique := func(s string) {
+			if !seen[s] {
+				seen[s] = true
+				modifiedWords = append(modifiedWords, s)
 			}
 		}
-
+		for _, word := range words {
+			addUnique(prefix + word + suffix)
+			if prefix != "" {
+				addUnique(word + "-" + strings.TrimRight(prefix, "-"))
+			}
+			if suffix != "" {
+				addUnique(strings.TrimLeft(suffix, "-") + "-" + word)
+			}
+		}
 		words = modifiedWords
 	}
 
 	total := len(words)
 
 	gologger.Info().Msgf("Starting enumeration of %d namespaces using %s method", total, method)
-	/*bar := progressbar.NewOptions(total,
-		progressbar.OptionSetDescription("Probing..."),
-		progressbar.OptionShowCount(),
-		progressbar.OptionSetWidth(40),
-		progressbar.OptionClearOnFinish(),
-	)*/
+
+	//fmt.Printf("\n")
+	//color.New(color.FgWhite, color.Bold).Printf("Enumerating %d namespace candidates (%s method, %d threads)\n\n", total, method, threads)
+
 	var (
-		foundNS []NSReponse
+		foundNS []NSResult
 		mu      sync.Mutex
 		counter int64
 	)
@@ -150,7 +155,7 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			var res NSReponse
+			var res NSResult
 
 			if method == "https" {
 				res = checkHTTPS(w, timeout)
@@ -159,7 +164,6 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 			}
 
 			atomic.AddInt64(&counter, 1)
-			//bar.Add(1)
 
 			if res.Exists {
 				mu.Lock()
@@ -174,7 +178,8 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 					extra += fmt.Sprintf("  [HTTP %d]", res.StatusCode)
 				}
 
-				gologger.Verbose().Msgf("FOUND: %s%s", res.FQDN, extra)
+				//gologger.Verbose().Msgf("FOUND: %s%s", res.FQDN, extra)
+				color.Green("\n  FOUND: %s%s", res.FQDN, extra)
 
 			}
 		}(word)
@@ -182,9 +187,6 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 
 	wg.Wait()
 
-	//bar.Finish()
-
-	//Print results
 	gologger.Info().Msgf("Enumeration completed: %d valid namespaces found out of %d tested", len(foundNS), total)
 
 	if len(foundNS) > 0 {
@@ -220,10 +222,19 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 	}
 	fmt.Println()
 
+	// Save results
+	if output != "" {
+		data, _ := json.MarshalIndent(foundNS, "", "  ")
+		if err := os.WriteFile(output, data, 0644); err != nil {
+			return foundNS, fmt.Errorf("saving results: %w", err)
+		}
+		color.Green("Results saved to %s", output)
+	}
+
 	return foundNS, nil
 }
 
-func GenerateMutations(base []string) []string {
+func GenerateMutations(baseWords []string) []string {
 	suffixes := []string{
 		"", "-sb", "-servicebus", "-bus", "-messaging",
 		"-prod", "-dev", "uat", "nonprod", "-staging", "-stage", "-uat", "-test", "-qa",
@@ -237,7 +248,7 @@ func GenerateMutations(base []string) []string {
 	var mutations []string
 	seen := make(map[string]bool)
 
-	for _, word := range base {
+	for _, word := range baseWords {
 		for _, s := range suffixes {
 			candidate := word + s
 
