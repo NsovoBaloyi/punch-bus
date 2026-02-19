@@ -2,209 +2,262 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"math/rand"
+	"net/url"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
+	"github.com/fatih/color"
 	"github.com/projectdiscovery/gologger"
+	"github.com/rodaine/table"
 )
 
-func TestPermissions(ctx context.Context, cn *conn.SBConnection, namespace, entity, entityType string) map[string]bool {
+// TestPermissions checks what operations are allowed on an entity.
+func TestPermissions(c *conn.SBConnection, entity, entityType string) map[string]bool {
 
 	results := map[string]bool{
-		"send":                 false,
-		"receive_peek":         false,
-		"receive_consume":      false,
-		"manage_list_queues":   false,
-		"manage_list_topics":   false,
-		"manage_create_queues": false,
-		"manage_create_topics": false,
+		"send":            false,
+		"receive_peek":    false,
+		"receive_consume": false,
+		"manage_list":     false,
+		"manage_create":   false,
 	}
 
-	gologger.Info().Msg("Auth 1")
+	//ctx := context.Background()
+	/*
+			overall, overallCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer overallCancel()
 
-	// Test Send
-	func() {
-		gologger.Info().Msg("Auth 2")
+		pager := adminClient.NewListQueuesPager(nil)
 
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		gologger.Info().Msg("Auth 3")
+		for pager.More() {
+		    pageCtx, pageCancel := context.WithTimeout(overall, 30*time.Second)
+		    page, err := pager.NextPage(pageCtx)
+		    pageCancel()*/
 
-		//defer func() { recover() }()
-		client, err := cn.GetClient()
-		gologger.Info().Msg("Auth 4")
-		if err != nil {
-			gologger.Info().Msg("Auth 5")
-			return
-		}
-		gologger.Info().Msgf("Auth 6 %s	", client)
+	//Come back to this
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
-		sender, err := client.NewSender(entity, nil)
+	client, err := c.GetClient()
+	if err != nil {
 
-		if err != nil {
-			return
-		}
+		//TODO
+		return nil
+	}
 
-		defer sender.Close(c)
-		err = sender.SendMessage(c, &azservicebus.Message{Body: []byte("perm-probe"), ApplicationProperties: map[string]any{"permProbe": true}}, nil)
+	// Test send ---------------------------------------------------------
+	gologger.Info().Msg("Checking send...")
+	if sender, err := client.NewSender(entity, nil); err == nil {
+		defer sender.Close(ctx)
+
+		err = sender.SendMessage(ctx, &azservicebus.Message{Body: []byte("perm-probe"), ApplicationProperties: map[string]any{"permProbe": true}}, nil)
 		if err == nil {
 			results["send"] = true
-
 		}
-	}()
+	}
 
-	// Test Receive (Peek) ---------------------------------------------------------
-	func() {
-		//defer func() { recover() }()
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
+	// Test receive_peek ---------------------------------------------------------
+	///Implement for topics/subscriptions as well
+	gologger.Info().Msg("Checking receive_peek...")
+	if receiver, err := client.NewReceiverForQueue(entity, nil); err == nil {
+		defer receiver.Close(ctx)
 
-		client, err := cn.GetClient()
-		if err != nil {
-			return
-		}
-
-		receiver, err := client.NewReceiverForQueue(entity, nil)
-		if err != nil {
-			return
-		}
-
-		defer receiver.Close(c)
-
-		_, err = receiver.PeekMessages(c, 1, nil)
+		_, err = receiver.PeekMessages(ctx, 1, nil)
 		if err == nil {
 			results["receive_peek"] = true
 		}
+	}
 
-	}()
+	// Test receive_consume ---------------------------------------------------------
+	///Implement for topics/subscriptions as well
+	gologger.Info().Msg("Checking receive_consume...")
+	if receiver, err := client.NewReceiverForQueue(entity, nil); err == nil {
+		defer receiver.Close(ctx)
 
-	// Test Receive (Consume) ---------------------------------------------------------
+		msgs, err := receiver.ReceiveMessages(ctx, 1, nil) // blocks until 1 msg or ctx cancelled - need to reimplement?
+		if err == nil && len(msgs) > 0 {
+			results["receive_consume"] = true
 
-	func() {
-		c, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-
-		client, err := cn.GetClient()
-		if err != nil {
-			return
-		}
-
-		receiver, err := client.NewReceiverForQueue(entity, nil)
-		if err != nil {
-			return
-		}
-
-		defer receiver.Close(c)
-
-		msgs, err := receiver.ReceiveMessages(c, 1, nil) // blocks until 1 msg or ctx cancelled
-		if err != nil {
-			// If empty queue, you'll often see ctx deadline exceeded; treat as "unknown", not false.
-			return
-		}
-
-		// We successfully consumed a message -> prove we can receive
-		results["receive_consume"] = true
-
-		// Put it back (non-destructive) — Abandon returns it to the queue.
-		// If abandon fails, you still proved "receive", but record the error.
-		if len(msgs) > 0 {
-			if abErr := receiver.AbandonMessage(context.Background(), msgs[0], nil); abErr != nil {
+			// Put it back (non-destructive) — Abandon returns it to the queue.
+			if abErr := receiver.AbandonMessage(ctx, msgs[0], nil); abErr != nil {
 
 				gologger.Warning().Msgf("Received message but failed to abandon: %s", abErr)
 			}
 		}
-	}()
+	}
 
-	// Test Manage - List
-	func() {
+	ac, err := c.GetAdminClient()
+	if err != nil {
 
-		c, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
+		//TODO
+		return nil
+	}
 
-		admin_client, err := cn.GetAdminClient()
-		if err != nil {
-			return
-		}
-
-		/*defer func() { recover() }()
-		admin_client, err := cn.GetAdminClient()
-		if err != nil {
-			return
-		}*/
-
-		if entityType == "queue" {
-			pager := admin_client.NewListQueuesPager(nil)
-			if pager.More() {
-				_, err := pager.NextPage(c)
-				if err == nil {
-					results["manage_list_queues"] = true
-				}
+	// Test manage_list ---------------------------------------------------------
+	gologger.Info().Msg("Checking manage_list...")
+	if entityType == "queue" {
+		pager := ac.NewListQueuesPager(nil)
+		if pager.More() {
+			if _, err := pager.NextPage(ctx); err == nil {
+				results["manage_list"] = true
 			} else {
-				results["manage_list_queues"] = true
+				results["manage_list"] = true
 			}
-		} else {
-			pager := admin_client.NewListTopicsPager(nil)
-
-			if pager.More() {
-				_, err := pager.NextPage(c)
-				if err == nil {
-					results["manage_list_topics"] = true
-				}
+		}
+	} else {
+		pager := ac.NewListTopicsPager(nil)
+		if pager.More() {
+			if _, err := pager.NextPage(ctx); err == nil {
+				results["manage_list"] = true
 			} else {
-				results["manage_list_topics"] = true
+				results["manage_list"] = true
 			}
 		}
-	}()
+	}
 
-	//Test Manage - Create ---------------------------------------------------------
+	// Test manage_create ---------------------------------------------------------
+	gologger.Info().Msg("Checking manage_create...")
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	suf := r.Intn(1_000_000_000)
 
-	func() {
+	if entityType == "queue" {
+		tmpQueue := fmt.Sprintf("perm-probe-q-%d", suf)
 
-		c, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-
-		admin_client, err := cn.GetAdminClient()
-		if err != nil {
-			return
+		if _, err = ac.CreateQueue(ctx, tmpQueue, nil); err == nil {
+			results["manage_create"] = true
+			// best-effort cleanup
+			_, _ = ac.DeleteQueue(ctx, tmpQueue, nil)
 		}
 
-		r := rand.New(rand.NewSource(time.Now().UnixNano()))
-		suf := r.Intn(1_000_000_000)
+	} else {
+		tmpTopic := fmt.Sprintf("perm-probe-t-%d", suf)
 
-		if entityType == "queue" {
-
-			tmpQueue := fmt.Sprintf("perm-probe-q-%d", suf)
-
-			if _, err = admin_client.CreateQueue(c, tmpQueue, nil); err == nil {
-				results["manage_create_queues"] = true
-				// best-effort cleanup
-				_, _ = admin_client.DeleteQueue(context.Background(), tmpQueue, nil)
-			}
-		} else {
-			tmpTopic := fmt.Sprintf("perm-probe-t-%d", suf)
-			//tmpSub := fmt.Sprintf("perm-probe-s-%d", suf)
-
-			if _, err = admin_client.CreateTopic(c, tmpTopic, nil); err == nil {
-				results["manage_create_topics"] = true
-				// best-effort cleanup
-				_, _ = admin_client.DeleteTopic(context.Background(), tmpTopic, nil)
-			}
-
-			/*else {
-
-			if _, err := admin_client.CreateSubscription(c, tmpTopic, tmpSub, nil); err == nil {
-				results["manage_create_topics"] = true
-				// best-effort cleanup
-				_, _ = admin_client.DeleteTopic(context.Background(), tmpTopic, nil)
-			}
-			}	*/
-
+		if _, err = ac.CreateTopic(ctx, tmpTopic, nil); err == nil {
+			results["manage_create"] = true
+			// best-effort cleanup
+			_, _ = ac.DeleteTopic(ctx, tmpTopic, nil)
 		}
+	}
 
-	}()
+	// Print results
+	headerFmt := color.New(color.FgCyan, color.Bold).SprintfFunc()
+	tbl := table.New("Operation", "Allowed")
+	tbl.WithHeaderFormatter(headerFmt)
+
+	for op, allowed := range results {
+		status := color.RedString("NO")
+		if allowed {
+			status = color.GreenString("YES")
+		}
+		tbl.AddRow(op, status)
+	}
+	fmt.Printf("\nPermission Test: %s/%s\n", entityType, entity)
+	tbl.Print()
+	fmt.Println()
 
 	return results
+}
+
+// GenerateSASToken creates a SAS token for a given entity.
+func GenerateSASToken(namespace, entity, keyName, key string, expiryHours int) string {
+	uri := url.QueryEscape(fmt.Sprintf("https://%s.servicebus.windows.net/%s", namespace, entity))
+	expiry := time.Now().UTC().Add(time.Duration(expiryHours) * time.Hour).Unix()
+
+	stringToSign := fmt.Sprintf("%s\n%d", uri, expiry)
+
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(stringToSign))
+	signature := url.QueryEscape(base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+
+	token := fmt.Sprintf("SharedAccessSignature sr=%s&sig=%s&se=%d&skn=%s", uri, signature, expiry, keyName)
+	color.Green("Generated SAS Token:")
+	fmt.Println(token)
+	return token
+}
+
+// EnumerateSASPolicies lists entity-level SAS policies.
+func EnumerateSASPolicies(c *conn.SBConnection) {
+	ac, err := c.GetAdminClient()
+	if err != nil {
+		color.Red("Failed to get admin client: %v", err)
+		return
+	}
+
+	headerFmt := color.New(color.FgCyan, color.Bold).SprintfFunc()
+	tbl := table.New("Entity Type", "Entity", "Key Name", "Rights", "Primary Key")
+	tbl.WithHeaderFormatter(headerFmt)
+
+	found := 0
+	ctx := context.Background()
+
+	// Queue policies
+	qPager := ac.NewListQueuesPager(nil)
+	for qPager.More() {
+		page, err := qPager.NextPage(ctx)
+		if err != nil {
+			break
+		}
+		for _, q := range page.Queues {
+			if q.AuthorizationRules != nil {
+				for _, r := range q.AuthorizationRules {
+					rights := ""
+					for _, rt := range r.AccessRights {
+						if rights != "" {
+							rights += ", "
+						}
+						rights += string(rt)
+					}
+					pk := "<hidden>"
+					if r.PrimaryKey != nil && *r.PrimaryKey != "" {
+						pk = (*r.PrimaryKey)[:min(12, len(*r.PrimaryKey))] + "..."
+					}
+					tbl.AddRow("queue", q.QueueName, *r.KeyName, rights, pk)
+					found++
+				}
+			}
+		}
+	}
+
+	// Topic policies
+	tPager := ac.NewListTopicsPager(nil)
+	for tPager.More() {
+		page, err := tPager.NextPage(ctx)
+		if err != nil {
+			break
+		}
+		for _, t := range page.Topics {
+			if t.AuthorizationRules != nil {
+				for _, r := range t.AuthorizationRules {
+					rights := ""
+					for _, rt := range r.AccessRights {
+						if rights != "" {
+							rights += ", "
+						}
+						rights += string(rt)
+					}
+					pk := "<hidden>"
+					if r.PrimaryKey != nil && *r.PrimaryKey != "" {
+						pk = (*r.PrimaryKey)[:min(12, len(*r.PrimaryKey))] + "..."
+					}
+					tbl.AddRow("topic", t.TopicName, *r.KeyName, rights, pk)
+					found++
+				}
+			}
+		}
+	}
+
+	if found > 0 {
+		fmt.Println()
+		color.New(color.FgWhite, color.Bold).Println("═══ SAS Policies ═══")
+		tbl.Print()
+	} else {
+		color.Yellow("No entity-level SAS policies found (or no permission to read them)")
+	}
+	fmt.Println()
 }
