@@ -3,11 +3,12 @@ package connection
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus/admin"
-	"github.com/projectdiscovery/gologger"
 )
 
 type Config struct {
@@ -21,29 +22,61 @@ type Config struct {
 	DefaultCred  bool
 }
 
+// SBConnection wraps Azure Service Bus clients.
 type SBConnection struct {
 	Config      Config
 	client      *azservicebus.Client
 	adminClient *admin.Client
 }
 
-func (c *SBConnection) Close() {
-	if c.client != nil {
-		c.client.Close(context.Background())
-	}
+// New creates a new SBConnection from config.
+func New(cfg Config) *SBConnection {
+	return &SBConnection{Config: cfg}
 }
 
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(s) > 0 && containsImpl(s, substr))
-}
+// Validate checks that enough configuration was provided to connect.
+func (c *SBConnection) Validate() error {
 
-func containsImpl(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
+	// A connection string is fully self-contained.
+	if c.Config.ConnString != "" {
+		return nil
 	}
-	return false
+
+	if c.Config.ConnString != "" {
+		return nil
+	}
+
+	// Every other method requires a namespace.
+	hasNamespace := c.Config.Namespace != ""
+
+	if !hasNamespace {
+		return fmt.Errorf("--namespace is required if not using --connection-string")
+	}
+
+	if c.Config.SASKeyName != "" && c.Config.SASKey != "" {
+
+		return nil
+	}
+	if c.Config.ClientID != "" && c.Config.ClientSecret != "" && c.Config.TenantID != "" {
+
+		return nil
+	}
+	if c.Config.DefaultCred {
+
+		return nil
+	}
+
+	// Nothing provided at all.
+	return fmt.Errorf("no credentials provided\n\n" +
+		"Authenticate using one of the following:\n" +
+		"  --connection-string <cs>\n" +
+		"  --default-cred --namespace <ns>  (uses DefaultAzureCredential.)\n" +
+		"  --sas-key-name <n> --sas-key <k> --namespace <ns>\n" +
+		"  --tenant-id <t> --client-id <c> --client-secret <s> --namespace <ns>\n\n" +
+		"To log in interactively first:\n" +
+		"  Azure CLI:        az login\n" +
+		"  Azure PowerShell: Connect-AzAccount")
+
 }
 
 // FQNS returns the fully qualified namespace.
@@ -52,7 +85,7 @@ func (c *SBConnection) FQNS() string {
 	if len(ns) > 0 && ns[len(ns)-1] == '/' {
 		ns = ns[:len(ns)-1]
 	}
-	if contains(ns, ".servicebus.windows.net") {
+	if strings.Contains(ns, ".servicebus.windows.net") {
 		return ns
 	}
 	return ns + ".servicebus.windows.net"
@@ -81,8 +114,8 @@ func (c *SBConnection) GetClient() (*azservicebus.Client, error) {
 	if cs != "" {
 		client, err := azservicebus.NewClientFromConnectionString(cs, nil)
 		if err != nil {
-			gologger.Error().Msgf("Error creating client from connection string: %s", err)
-			//return nil, fmt.Errorf("client from connection string: %w", err)
+			//gologger.Error().Msgf("Error creating client from connection string: %s", err)
+			return nil, fmt.Errorf("client from connection string: %w", err)
 		}
 		c.client = client
 		return c.client, nil
@@ -92,10 +125,11 @@ func (c *SBConnection) GetClient() (*azservicebus.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	client, err := azservicebus.NewClient(c.FQNS(), cred, nil)
 	if err != nil {
-		gologger.Error().Msgf("Error creating client from credential: %s", err)
-		//return nil, fmt.Errorf("client from credential: %w", err)
+		//gologger.Error().Msgf("Error creating client from credential: %s", err)
+		return nil, fmt.Errorf("client from credential: %w", err)
 	}
 
 	c.client = client
@@ -112,8 +146,8 @@ func (c *SBConnection) GetAdminClient() (*admin.Client, error) {
 	if cs != "" {
 		ac, err := admin.NewClientFromConnectionString(cs, nil)
 		if err != nil {
-			gologger.Error().Msgf("Error creating admin client from connection string: %s", err)
-			//return nil, fmt.Errorf("admin client from connection string: %w", err)
+			//gologger.Error().Msgf("Error creating admin client from connection string: %s", err)
+			return nil, fmt.Errorf("admin client from connection string: %w", err)
 		}
 
 		c.adminClient = ac
@@ -126,31 +160,45 @@ func (c *SBConnection) GetAdminClient() (*admin.Client, error) {
 	}
 	ac, err := admin.NewClient(c.FQNS(), cred, nil)
 	if err != nil {
-		gologger.Error().Msgf("Error creating admin client from credential: %s", err)
-		//return nil, fmt.Errorf("admin client from credential: %w", err)
+		//gologger.Error().Msgf("Error creating admin client from credential: %s", err)
+		return nil, fmt.Errorf("admin client from credential: %w", err)
 	}
 	c.adminClient = ac
 	return c.adminClient, nil
 }
 
-func (c *SBConnection) getCredential() (*azidentity.DefaultAzureCredential, error) {
+func (c *SBConnection) getCredential() (azcore.TokenCredential, error) {
 	if c.Config.ClientID != "" && c.Config.ClientSecret != "" && c.Config.TenantID != "" {
-		gologger.Info().Msgf("[*] Using ClientSecretCredential")
+		cred, err := azidentity.NewClientSecretCredential(
+			c.Config.TenantID, c.Config.ClientID, c.Config.ClientSecret, nil,
+		)
+
+		if err != nil {
+			//gologger.Error().Msgf("Error creating ClientSecretCredential: %s", err)
+			return nil, fmt.Errorf("client secret credential: %w", err)
+		}
+
+		return cred, nil
+		//gologger.Info().Msgf("[*] Using ClientSecretCredential")
 		// For service principal, we'd use ClientSecretCredential
 		// but return DefaultAzureCredential which picks it up from env
 	}
-	if c.Config.DefaultCred {
-		gologger.Info().Msgf("[*] Using DefaultAzureCredential")
-	}
+
 	cred, err := azidentity.NewDefaultAzureCredential(nil)
 	if err != nil {
-
-		gologger.Error().Msgf("Error creating credential: %s", err)
-		//return nil, fmt.Errorf("default credential: %w", err)
+		return nil, fmt.Errorf("no valid Azure credential found\n\n"+
+			"Log in using one of the following:\n"+
+			"  Azure CLI:        az login\n"+
+			"  Azure PowerShell: Connect-AzAccount\n\n"+
+			"Or provide explicit credentials:\n"+
+			"  --connection-string, --sas-key-name/--sas-key, or --tenant-id/--client-id/--client-secret\n\n"+
+			"Underlying error: %w", err)
 	}
 	return cred, nil
 }
 
-func New(cfg Config) *SBConnection {
-	return &SBConnection{Config: cfg}
+func (c *SBConnection) Close() {
+	if c.client != nil {
+		c.client.Close(context.Background())
+	}
 }
