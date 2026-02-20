@@ -33,3 +33,5 @@ go.work.sum
 .idea/
 .vscode/
 .github/instructions/*
+# Added by goreleaser init:
+dist/
