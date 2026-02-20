@@ -42,6 +42,8 @@ go install -v github.com/NsovoBaloyi/punch-bus/cmd/punch-bus@latest
 ```
 ### Alternative Installation Methods
 #### Docker
+[![Docker Pulls](https://img.shields.io/docker/pulls/baloyi23/punch-bus)](https://hub.docker.com/r/baloyi23/punch-bus/) ![Docker Stars](https://img.shields.io/docker/stars/baloyi23/punch-bus) ![Docker Image Size](https://img.shields.io/docker/image-size/baloyi23/punch-bus)
+
 Install or update `punch-bus`
 ```sh
 docker pull :latest
@@ -52,6 +54,8 @@ docker run --rm -ti :latest -h
 ```
 
 #### Prebuilt binaries
+[![Releases](https://img.shields.io/github/release/NsovoBaloyi/punch-bus.svg)](https://github.com/NsovoBaloyi/punch-bus/releases) [![Releases](https://img.shields.io/github/downloads/NsovoBaloyi/punch-bus/total.svg)](https://github.com/NsovoBaloyi/punch-bus/releases)
+
 The latest operating system specific packages can be [downloaded from here](https://github.com/NsovoBaloyi/punch-bus/releases/latest).
 
 #### Build your own binary
