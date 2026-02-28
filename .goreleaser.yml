@@ -18,6 +18,13 @@ builds:
       - "386"
       - arm64
       - arm
+    ignore:
+      - goos: windows
+        goarch: arm
+      - goos: windows
+        goarch: arm6
+      - goos: windows
+        goarch: arm64
 
 archives:
   - formats: [tar.gz]
@@ -35,3 +42,23 @@ archives:
 
 checksum:
   algorithm: sha256
+
+dockers_v2:
+  - images:
+      - "baloyi23/punch-bus"
+      - "ghcr.io/nsovobaloyi/punch-bus"
+    dockerfile: Dockerfile.goreleaser
+    tags:
+      - "v{{ .Version }}"
+      - "latest"
+    labels:
+      "org.opencontainers.image.description": "Punch-bus Service Bus reconnaissance tool"
+      "org.opencontainers.image.created": "{{.Date}}"
+      "org.opencontainers.image.name": "{{.ProjectName}}"
+      "org.opencontainers.image.revision": "{{.FullCommit}}"
+      "org.opencontainers.image.version": "{{.Version}}"
+      "org.opencontainers.image.source": "{{.GitURL}}"
+    # Map the builds matrix architectures directly
+    platforms:
+      - linux/amd64
+      - linux/arm64
