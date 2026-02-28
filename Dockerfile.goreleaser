@@ -1,0 +1,14 @@
+FROM alpine:latest
+
+LABEL org.opencontainers.image.authors="Nsovo Baloyi"
+LABEL org.opencontainers.image.description="A small utility to test Azure Service Bus"
+LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.title="punch-bus"
+LABEL org.opencontainers.image.url="https://github.com/NsovoBaloyi/punch-bus"
+
+RUN apk add --no-cache bind-tools ca-certificates
+
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/punch-bus /usr/local/bin/punch-bus
+
+ENTRYPOINT ["punch-bus"]
