@@ -1,12 +1,12 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/NsovoBaloyi/punch-bus/globals"
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
+	"github.com/projectdiscovery/gologger"
 	"github.com/spf13/cobra"
 )
 
@@ -90,7 +90,9 @@ func resolveEntity(queue, topic string) (entity, entityType string, err error) {
 	if topic != "" {
 		return topic, "topic", nil
 	}
-	return "", "", fmt.Errorf("specify --queue or --topic")
+
+	gologger.Error().Msgf("specify --queue or --topic")
+	return
 }
 
 func init() {

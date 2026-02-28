@@ -8,6 +8,8 @@ import (
 
 	"github.com/NsovoBaloyi/punch-bus/pkg/enumns"
 	"github.com/fatih/color"
+	"github.com/projectdiscovery/gologger"
+	"github.com/rodaine/table"
 	"github.com/spf13/cobra"
 )
 
@@ -32,13 +34,67 @@ var enumNamespacesCmd = &cobra.Command{
 		suffix, _ := cmd.Flags().GetString("suffix")
 		output, _ := cmd.Flags().GetString("output")
 
-		_, err := enumns.EnumerateNamespaces(
-			wordlist, method, threads,
+		gologger.Info().Msgf("Starting enumeration using %s method...", method)
+
+		onResult := func(res enumns.NSResult) {
+			extra := ""
+			if res.IP != "" {
+				extra += fmt.Sprintf("  (%s)", res.IP)
+			}
+			if res.StatusCode != 0 {
+				extra += fmt.Sprintf("  [HTTP %d]", res.StatusCode)
+			}
+			color.Green("\n  FOUND: %s%s", res.FQDN, extra)
+		}
+
+		foundNS, err := enumns.EnumerateNamespaces(
+			cmd.Context(), wordlist, method, threads,
 			time.Duration(timeout)*time.Second,
-			prefix, suffix, output,
+			prefix, suffix, output, onResult,
 		)
 
-		return err
+		if err != nil {
+			return err
+		}
+
+		gologger.Info().Msgf("Enumeration completed: %d valid namespaces found", len(foundNS))
+
+		if len(foundNS) > 0 {
+			headerFmt := color.New(color.FgCyan, color.Bold).SprintfFunc()
+			cols := []interface{}{"Namespace", "FQDN", "IP"}
+			if method == "https" {
+				cols = append(cols, "HTTP Status")
+			}
+			tbl := table.New(cols...)
+			tbl.WithHeaderFormatter(headerFmt)
+
+			for _, r := range foundNS {
+				ip := r.IP
+				if ip == "" {
+					ip = "N/A"
+				}
+				row := []interface{}{r.Namespace, r.FQDN, ip}
+				if method == "https" {
+					sc := "N/A"
+					if r.StatusCode != 0 {
+						sc = fmt.Sprintf("%d", r.StatusCode)
+					}
+					row = append(row, sc)
+				}
+				tbl.AddRow(row...)
+			}
+			color.New(color.FgWhite, color.Bold).Printf("\n═══ Valid Service Bus Namespaces (%d found) ═══\n", len(foundNS))
+			tbl.Print()
+			fmt.Println()
+		} else {
+			color.Yellow("No valid namespaces found.\n")
+		}
+
+		if output != "" {
+			color.Green("Results saved to %s", output)
+		}
+
+		return nil
 	},
 }
 
@@ -74,7 +130,7 @@ func init() {
 
 	enumNamespacesCmd.Flags().StringP("wordlist", "w", "", "Path to the wordlist file")
 	enumNamespacesCmd.Flags().StringP("method", "m", "dns", "Probe method: dns or https (default: dns)")
-	enumNamespacesCmd.Flags().IntP("threads", "t", 50, "Number, of concurrent threads (default: 50)")
+	enumNamespacesCmd.Flags().IntP("threads", "t", 150, "Number of concurrent threads (default: 150)")
 	enumNamespacesCmd.Flags().Int("timeout", 5, "HTTP timeout in seconds (default: 5)")
 	enumNamespacesCmd.Flags().StringP("prefix", "p", "", "Prefix to prepend")
 	enumNamespacesCmd.Flags().StringP("suffix", "s", "", "Suffix to append")

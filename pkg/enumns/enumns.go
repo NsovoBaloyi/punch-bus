@@ -2,6 +2,7 @@ package enumns
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -10,12 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
-
-	"github.com/fatih/color"
-	"github.com/projectdiscovery/gologger"
-	"github.com/rodaine/table"
 )
 
 const sbSuffix = ".servicebus.windows.net"
@@ -30,12 +26,18 @@ type NSResult struct {
 	Method     string `json:"method"`
 }
 
-func checkDNS(namespace string) NSResult {
+func checkDNS(ctx context.Context, namespace string) NSResult {
 	fqdn := namespace + sbSuffix
 	result := NSResult{
 		Namespace: namespace,
 		FQDN:      fqdn,
 		Method:    "dns",
+	}
+
+	// We can't cancel the default net.LookupHost trivially before Go 1.20 Resolver.LookupNetIP,
+	// but we can at least respect ctx.Done() if checking early.
+	if err := ctx.Err(); err != nil {
+		return result
 	}
 
 	ips, err := net.LookupHost(fqdn)
@@ -46,8 +48,7 @@ func checkDNS(namespace string) NSResult {
 	return result
 }
 
-func checkHTTPS(namespace string, timeout time.Duration) NSResult {
-
+func checkHTTPS(ctx context.Context, namespace string, timeout time.Duration, client *http.Client) NSResult {
 	fqdn := namespace
 
 	if !strings.Contains(fqdn, sbSuffix) {
@@ -60,40 +61,43 @@ func checkHTTPS(namespace string, timeout time.Duration) NSResult {
 		Method:    "https",
 	}
 
-	client := &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	if err := ctx.Err(); err != nil {
+		return res
 	}
 
-	//gologger.Verbose().Msgf("Testing namespace: %s", fqdn)
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://"+fqdn+"/", nil)
+	if err != nil {
+		return res
+	}
 
-	resp, err := client.Get("https://" + fqdn + "/")
+	resp, err := client.Do(req)
+
+	ips, dnsErr := net.LookupHost(fqdn)
+	var ip string
+	if dnsErr == nil && len(ips) > 0 {
+		ip = ips[0]
+	}
+
 	if err == nil {
 		res.Exists = true
 		res.StatusCode = resp.StatusCode
 		resp.Body.Close()
-		ips, err := net.LookupHost(fqdn)
-		if err == nil && len(ips) > 0 {
-			res.IP = ips[0]
+		if ip != "" {
+			res.IP = ip
 		}
-	} else {
-		ips, err := net.LookupHost(fqdn)
-		if err == nil && len(ips) > 0 {
-			res.Exists = true
-			res.IP = ips[0]
-		}
-
+	} else if ip != "" {
+		// Even if HTTP fails (timeout, cert error, etc), if DNS resolved, the namespace exists
+		res.Exists = true
+		res.IP = ip
 	}
+
 	return res
 }
 
-func EnumerateNamespaces(wordlist string, method string, threads int, timeout time.Duration, prefix string, suffix string, output string) ([]NSResult, error) {
+func EnumerateNamespaces(ctx context.Context, wordlist string, method string, threads int, timeout time.Duration, prefix string, suffix string, output string, onResult func(res NSResult)) ([]NSResult, error) {
 	file, err := os.Open(wordlist)
 
 	if err != nil {
-		//gologger.Fatal().Msgf("Error opening wordlist: %s", err)
 		return nil, fmt.Errorf("opening wordlist: %w", err)
 	}
 	defer file.Close()
@@ -131,23 +135,35 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 		words = modifiedWords
 	}
 
-	total := len(words)
-
-	gologger.Info().Msgf("Starting enumeration of %d namespaces using %s method", total, method)
-
-	//fmt.Printf("\n")
-	//color.New(color.FgWhite, color.Bold).Printf("Enumerating %d namespace candidates (%s method, %d threads)\n\n", total, method, threads)
-
 	var (
 		foundNS []NSResult
 		mu      sync.Mutex
-		counter int64
 	)
+
+	// Single optimized HTTP client that properly handles hundreds of connections
+	// and doesn't exhaust local ephemeral ports by re-negotiating constantly.
+	sharedClient := &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 10,
+			IdleConnTimeout:     30 * time.Second,
+			DisableKeepAlives:   false,
+		},
+	}
 
 	sem := make(chan struct{}, threads)
 	var wg sync.WaitGroup
 
 	for _, word := range words {
+		// Stop queueing new tasks if context is cancelled
+		if err := ctx.Err(); err != nil {
+			break
+		}
+
 		wg.Add(1)
 		sem <- struct{}{}
 
@@ -158,69 +174,24 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 			var res NSResult
 
 			if method == "https" {
-				res = checkHTTPS(w, timeout)
+				res = checkHTTPS(ctx, w, timeout, sharedClient)
 			} else {
-				res = checkDNS(w)
+				res = checkDNS(ctx, w)
 			}
-
-			atomic.AddInt64(&counter, 1)
 
 			if res.Exists {
 				mu.Lock()
 				foundNS = append(foundNS, res)
 				mu.Unlock()
 
-				extra := ""
-				if res.IP != "" {
-					extra += fmt.Sprintf("  (%s)", res.IP)
+				if onResult != nil {
+					onResult(res)
 				}
-				if res.StatusCode != 0 {
-					extra += fmt.Sprintf("  [HTTP %d]", res.StatusCode)
-				}
-
-				//gologger.Verbose().Msgf("FOUND: %s%s", res.FQDN, extra)
-				color.Green("\n  FOUND: %s%s", res.FQDN, extra)
-
 			}
 		}(word)
 	}
 
 	wg.Wait()
-
-	gologger.Info().Msgf("Enumeration completed: %d valid namespaces found out of %d tested", len(foundNS), total)
-
-	if len(foundNS) > 0 {
-		sort.Slice(foundNS, func(i, j int) bool { return foundNS[i].Namespace < foundNS[j].Namespace })
-
-		headerFmt := color.New(color.FgCyan, color.Bold).SprintfFunc()
-		cols := []interface{}{"Namespace", "FQDN", "IP"}
-		if method == "https" {
-			cols = append(cols, "HTTP Status")
-		}
-		tbl := table.New(cols...)
-		tbl.WithHeaderFormatter(headerFmt)
-
-		for _, r := range foundNS {
-			ip := r.IP
-			if ip == "" {
-				ip = "N/A"
-			}
-			row := []interface{}{r.Namespace, r.FQDN, ip}
-			if method == "https" {
-				sc := "N/A"
-				if r.StatusCode != 0 {
-					sc = fmt.Sprintf("%d", r.StatusCode)
-				}
-				row = append(row, sc)
-			}
-			tbl.AddRow(row...)
-		}
-		color.New(color.FgWhite, color.Bold).Printf("\n═══ Valid Service Bus Namespaces (%d found) ═══\n", len(foundNS))
-		tbl.Print()
-	} else {
-		color.Yellow("No valid namespaces found.")
-	}
-	fmt.Println()
 
 	// Save results
 	if output != "" {
@@ -228,7 +199,6 @@ func EnumerateNamespaces(wordlist string, method string, threads int, timeout ti
 		if err := os.WriteFile(output, data, 0644); err != nil {
 			return foundNS, fmt.Errorf("saving results: %w", err)
 		}
-		color.Green("Results saved to %s", output)
 	}
 
 	return foundNS, nil

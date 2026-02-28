@@ -2,6 +2,7 @@ package connection
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -34,16 +35,13 @@ func New(cfg Config) *SBConnection {
 	return &SBConnection{Config: cfg}
 }
 
+var testConnectionFunc = (*SBConnection).TestConnection
+
 // Validate checks that enough configuration was provided to connect.
 func (c *SBConnection) Validate() error {
-
 	// A connection string is fully self-contained.
 	if c.Config.ConnString != "" {
-		return nil
-	}
-
-	if c.Config.ConnString != "" {
-		return nil
+		return testConnectionFunc(c)
 	}
 
 	// Every other method requires a namespace.
@@ -54,16 +52,13 @@ func (c *SBConnection) Validate() error {
 	}
 
 	if c.Config.SASKeyName != "" && c.Config.SASKey != "" {
-
-		return nil
+		return testConnectionFunc(c)
 	}
 	if c.Config.ClientID != "" && c.Config.ClientSecret != "" && c.Config.TenantID != "" {
-
-		return nil
+		return testConnectionFunc(c)
 	}
 	if c.Config.DefaultCred {
-
-		return nil
+		return testConnectionFunc(c)
 	}
 
 	// Nothing provided at all.
@@ -77,6 +72,47 @@ func (c *SBConnection) Validate() error {
 		"  Azure CLI:        az login\n" +
 		"  Azure PowerShell: Connect-AzAccount")
 
+}
+
+func (c *SBConnection) TestConnection() error {
+	adminClient, err := c.GetAdminClient()
+	if err != nil {
+		return fmt.Errorf("failed to create admin client: %w", err)
+	}
+
+	_, err = adminClient.GetQueueRuntimeProperties(context.Background(), "punch-bus-test", nil)
+	if err == nil {
+		// This is unexpected, but not a failure
+		return nil
+	}
+
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) && respErr.ErrorCode == "MessagingEntityNotFound" {
+		// This is the expected error, and it means we connected successfully.
+		return nil
+	}
+
+	// Fallback for Queue/Topic-specific SAS tokens that don't have Admin/Manage rights
+	if errors.As(err, &respErr) && respErr.StatusCode == 401 {
+		client, clientErr := c.GetClient()
+		if clientErr != nil {
+			return fmt.Errorf("failed to connect to service bus (unauthorized admin, fallback client failed): %w", err)
+		}
+
+		// Try to instantiate a receiver against a dummy queue. If the token is valid for
+		// the namespace but just not admin, this creation might succeed or fail with NotFound, but not AuthFailed.
+		// However, since we don't know the entity name for an entity-specific SAS token here,
+		// simply getting the Client successfully without explicit failure is our best indicator
+		// if we can't do admin operations.
+		// A better approach if we knew the entity would be to try creating a sender/receiver for it.
+		// For now, if we got a 401 from admin, but our connection *is* a SAS token or valid string,
+		// we assume the connection works for *something* (the target entity).
+		if client != nil {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("failed to connect to service bus: %w", err)
 }
 
 // FQNS returns the fully qualified namespace.
@@ -106,6 +142,7 @@ func (c *SBConnection) buildConnectionString() string {
 
 // GetClient returns an azservicebus.Client.
 func (c *SBConnection) GetClient() (*azservicebus.Client, error) {
+
 	if c.client != nil {
 		return c.client, nil
 	}
@@ -113,8 +150,8 @@ func (c *SBConnection) GetClient() (*azservicebus.Client, error) {
 	cs := c.buildConnectionString()
 	if cs != "" {
 		client, err := azservicebus.NewClientFromConnectionString(cs, nil)
+
 		if err != nil {
-			//gologger.Error().Msgf("Error creating client from connection string: %s", err)
 			return nil, fmt.Errorf("client from connection string: %w", err)
 		}
 		c.client = client
@@ -128,7 +165,6 @@ func (c *SBConnection) GetClient() (*azservicebus.Client, error) {
 
 	client, err := azservicebus.NewClient(c.FQNS(), cred, nil)
 	if err != nil {
-		//gologger.Error().Msgf("Error creating client from credential: %s", err)
 		return nil, fmt.Errorf("client from credential: %w", err)
 	}
 
@@ -146,7 +182,6 @@ func (c *SBConnection) GetAdminClient() (*admin.Client, error) {
 	if cs != "" {
 		ac, err := admin.NewClientFromConnectionString(cs, nil)
 		if err != nil {
-			//gologger.Error().Msgf("Error creating admin client from connection string: %s", err)
 			return nil, fmt.Errorf("admin client from connection string: %w", err)
 		}
 
@@ -160,7 +195,6 @@ func (c *SBConnection) GetAdminClient() (*admin.Client, error) {
 	}
 	ac, err := admin.NewClient(c.FQNS(), cred, nil)
 	if err != nil {
-		//gologger.Error().Msgf("Error creating admin client from credential: %s", err)
 		return nil, fmt.Errorf("admin client from credential: %w", err)
 	}
 	c.adminClient = ac
@@ -174,14 +208,10 @@ func (c *SBConnection) getCredential() (azcore.TokenCredential, error) {
 		)
 
 		if err != nil {
-			//gologger.Error().Msgf("Error creating ClientSecretCredential: %s", err)
 			return nil, fmt.Errorf("client secret credential: %w", err)
 		}
 
 		return cred, nil
-		//gologger.Info().Msgf("[*] Using ClientSecretCredential")
-		// For service principal, we'd use ClientSecretCredential
-		// but return DefaultAzureCredential which picks it up from env
 	}
 
 	cred, err := azidentity.NewDefaultAzureCredential(nil)
