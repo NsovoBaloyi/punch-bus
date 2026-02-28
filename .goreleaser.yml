@@ -49,7 +49,7 @@ dockers_v2:
       - "ghcr.io/nsovobaloyi/punch-bus"
     dockerfile: Dockerfile.goreleaser
     tags:
-      - "v{{ .Version }}"
+      - "{{ .Tag }}"
       - "latest"
     labels:
       "org.opencontainers.image.description": "Punch-bus Service Bus reconnaissance tool"
@@ -62,6 +62,3 @@ dockers_v2:
     platforms:
       - linux/amd64
       - linux/arm64
-    build_flag_templates:
-      - "--sbom=false"
-      - "--provenance=false"
