@@ -63,3 +63,27 @@ dockers_v2:
       - linux/amd64
       - linux/arm64
 
+changelog:
+  sort: asc
+  use: github-native
+  format: '- {{ .Commit.ShortHash }} {{ .Commit.Message }}'
+  abbrev: 7
+  filters:
+    # Exclude boring commits from the release notes entirely
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+  groups:
+    - title: "🚀 New Features"
+      regexp: "^.*feat[(\\w)]*:+.*$"
+      order: 0
+    - title: "🐞 Bug Fixes"
+      regexp: "^.bugfix[(\\w)]*:+.*$"
+      order: 1
+    - title: "🔥 Hot Fixes"
+      regexp: "^.*hotfix[(\\w)]*:+.*$"
+      order: 2
+    - title: "Others"
+      order: 999
+
