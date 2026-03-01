@@ -61,4 +61,5 @@ dockers_v2:
     # Map the builds matrix architectures directly
     platforms:
       - linux/amd64
+      - linux/arm64
 
