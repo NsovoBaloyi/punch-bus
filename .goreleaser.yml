@@ -65,9 +65,7 @@ dockers_v2:
 
 changelog:
   sort: asc
-  use: git
-  format: '- {{ .Commit.ShortHash }} {{ .Commit.Message }}'
-  abbrev: 7
+  use: github
   filters:
     # Exclude boring commits from the release notes entirely
     exclude:
