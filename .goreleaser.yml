@@ -46,6 +46,7 @@ checksum:
 dockers_v2:
   - images:
       - "baloyi23/punch-bus"
+      - "ghcr.io/nsovobaloyi/punch-bus"
     dockerfile: Dockerfile.goreleaser
     tags:
       - "{{ .Tag }}"
