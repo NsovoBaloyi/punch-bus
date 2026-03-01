@@ -65,7 +65,7 @@ dockers_v2:
 
 changelog:
   sort: asc
-  use: github-native
+  use: git
   format: '- {{ .Commit.ShortHash }} {{ .Commit.Message }}'
   abbrev: 7
   filters:
