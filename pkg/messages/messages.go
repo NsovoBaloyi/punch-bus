@@ -9,6 +9,7 @@ import (
 
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
+	"github.com/projectdiscovery/gologger"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
 )
@@ -62,6 +63,7 @@ func SniffMessages(c *conn.SBConnection, entity, entityType, subscription string
 	}
 	defer receiver.Close(ctx)
 
+	gologger.Verbose().Msgf("Peeking up to %d messages from %s: %s...", maxMessages, entityType, entity)
 	peeked, err := receiver.PeekMessages(ctx, maxMessages, nil)
 	if err != nil {
 		return nil, fmt.Errorf("peeking messages: %w", err)
@@ -116,6 +118,7 @@ func DumpMessages(c *conn.SBConnection, entity, entityType, subscription string,
 	ctxTimeout, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	gologger.Verbose().Msgf("Destructively receiving up to %d messages from %s: %s...", maxMessages, entityType, entity)
 	received, err := receiver.ReceiveMessages(ctxTimeout, maxMessages, nil)
 	if err != nil {
 		return nil, fmt.Errorf("receiving messages: %w", err)
@@ -152,6 +155,8 @@ func InjectMessage(c *conn.SBConnection, entity, entityType, body, contentType, 
 		return fmt.Errorf("creating sender: %w", err)
 	}
 	defer sender.Close(ctx)
+
+	gologger.Verbose().Msgf("Injecting %d messages into %s: %s...", count, entityType, entity)
 
 	for i := 0; i < count; i++ {
 		msg := &azservicebus.Message{
@@ -207,6 +212,8 @@ func FloodMessages(c *conn.SBConnection, entity, entityType, body string, count,
 	}
 	defer sender.Close(ctx)
 
+	gologger.Verbose().Msgf("Beginning to flood %s: %s with %d messages (batch size: %d)...", entityType, entity, count, batchSize)
+
 	sent := 0
 	for sent < count {
 		batch, err := sender.NewMessageBatch(ctx, nil)
@@ -257,6 +264,8 @@ func ReplayMessages(c *conn.SBConnection, sourceFile, targetEntity, entityType s
 		return fmt.Errorf("creating sender: %w", err)
 	}
 	defer sender.Close(ctx)
+
+	gologger.Verbose().Msgf("Replaying %d captured messages into %s: %s...", len(msgs), entityType, targetEntity)
 
 	for _, m := range msgs {
 		msg := &azservicebus.Message{Body: []byte(m.Body)}

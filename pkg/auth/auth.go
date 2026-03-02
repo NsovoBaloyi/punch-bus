@@ -12,6 +12,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
+	"github.com/projectdiscovery/gologger"
 )
 
 // TestPermissions checks what operations are allowed on an entity.
@@ -36,6 +37,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 
 	// Test send ---------------------------------------------------------
 	if activeProbe {
+		gologger.Verbose().Msgf("Testing active Send permission on %s...", entity)
 		if sender, err := client.NewSender(entity, nil); err == nil {
 			err = sender.SendMessage(ctx, &azservicebus.Message{Body: []byte("perm-probe"), ApplicationProperties: map[string]any{"permProbe": true}}, nil)
 			if err == nil {
@@ -46,6 +48,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 	}
 
 	// Test receive_peek ---------------------------------------------------------
+	gologger.Verbose().Msgf("Testing passive Receive Peek permission on %s...", entity)
 	if receiver, err := client.NewReceiverForQueue(entity, nil); err == nil {
 		_, err = receiver.PeekMessages(ctx, 1, nil)
 		if err == nil {
@@ -56,6 +59,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 
 	// Test receive_consume ---------------------------------------------------------
 	if activeProbe {
+		gologger.Verbose().Msgf("Testing active Receive Consume permission on %s...", entity)
 		if receiver, err := client.NewReceiverForQueue(entity, nil); err == nil {
 			msgs, err := receiver.ReceiveMessages(ctx, 1, nil)
 			if err == nil && len(msgs) > 0 {
@@ -74,6 +78,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 	}
 
 	// Test manage_list ---------------------------------------------------------
+	gologger.Verbose().Msgf("Testing Manage List permission for %ss...", entityType)
 	if entityType == "queue" {
 		pager := ac.NewListQueuesPager(nil)
 		if pager.More() {
@@ -103,6 +108,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 
 	if entityType == "queue" {
 		tmpQueue := fmt.Sprintf("perm-probe-q-%d", suf)
+		gologger.Verbose().Msgf("Testing Manage Create permission against ephemeral queue: %s...", tmpQueue)
 
 		if _, err = ac.CreateQueue(ctx, tmpQueue, nil); err == nil {
 			results["manage_create"] = true
@@ -114,6 +120,7 @@ func TestPermissions(c *conn.SBConnection, entity, entityType string, activeProb
 
 	} else {
 		tmpTopic := fmt.Sprintf("perm-probe-t-%d", suf)
+		gologger.Verbose().Msgf("Testing Manage Create permission against ephemeral topic: %s...", tmpTopic)
 
 		if _, err = ac.CreateTopic(ctx, tmpTopic, nil); err == nil {
 			results["manage_create"] = true

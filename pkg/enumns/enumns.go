@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/projectdiscovery/gologger"
 )
 
 const sbSuffix = ".servicebus.windows.net"
@@ -40,6 +42,7 @@ func checkDNS(ctx context.Context, namespace string) NSResult {
 		return result
 	}
 
+	gologger.Verbose().Msgf("Probing DNS: %s", fqdn)
 	ips, err := net.LookupHost(fqdn)
 	if err == nil && len(ips) > 0 {
 		result.Exists = true
@@ -70,6 +73,7 @@ func checkHTTPS(ctx context.Context, namespace string, timeout time.Duration, cl
 		return res
 	}
 
+	gologger.Verbose().Msgf("Probing HTTPS: %s", fqdn)
 	resp, err := client.Do(req)
 
 	ips, dnsErr := net.LookupHost(fqdn)
@@ -207,7 +211,7 @@ func EnumerateNamespaces(ctx context.Context, wordlist string, method string, th
 func GenerateMutations(baseWords []string) []string {
 	suffixes := []string{
 		"", "-sb", "-servicebus", "-bus", "-messaging",
-		"-prod", "-dev", "uat", "nonprod", "-staging", "-stage", "-uat", "-test", "-qa",
+		"-prod", "-dev", "-uat", "-nonprod", "-staging", "-stage", "-test", "-qa",
 		"-events", "-notifications", "-commands", "-integration",
 		"-east", "-west", "-eu", "-us", "-apac",
 		"-001", "-002", "-01", "-02", "-1", "-2",

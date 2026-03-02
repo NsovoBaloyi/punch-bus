@@ -7,6 +7,7 @@ import (
 
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
+	"github.com/projectdiscovery/gologger"
 	"github.com/rodaine/table"
 )
 
@@ -73,6 +74,7 @@ func EnumerateQueues(c *conn.SBConnection) ([]QueueInfo, error) {
 
 	ctx := context.Background()
 
+	gologger.Verbose().Msgf("Paging through service bus queues...")
 	var queues []QueueInfo
 
 	pager := ac.NewListQueuesPager(nil)
@@ -83,6 +85,7 @@ func EnumerateQueues(c *conn.SBConnection) ([]QueueInfo, error) {
 		}
 
 		for _, qp := range page.Queues {
+			gologger.Verbose().Msgf("Discovered queue: %s", qp.QueueName)
 			rp, err := ac.GetQueueRuntimeProperties(ctx, qp.QueueName, nil)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not get runtime props for %s: %v\n", qp.QueueName, err)
@@ -136,6 +139,7 @@ func EnumerateTopics(c *conn.SBConnection) ([]TopicInfo, error) {
 	}
 
 	ctx := context.Background()
+	gologger.Verbose().Msgf("Paging through service bus topics...")
 	var topics []TopicInfo
 
 	pager := ac.NewListTopicsPager(nil)
@@ -145,6 +149,7 @@ func EnumerateTopics(c *conn.SBConnection) ([]TopicInfo, error) {
 			return nil, fmt.Errorf("listing topics: %w", err)
 		}
 		for _, tp := range page.Topics {
+			gologger.Verbose().Msgf("Discovered topic: %s", tp.TopicName)
 			rp, err := ac.GetTopicRuntimeProperties(ctx, tp.TopicName, nil)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: could not get runtime props for topic %s: %v\n", tp.TopicName, err)
@@ -195,6 +200,7 @@ func ListSubscriptions(c *conn.SBConnection, topicName string) ([]SubscriptionIn
 	}
 
 	ctx := context.Background()
+	gologger.Verbose().Msgf("Paging through subscriptions for topic: %s...", topicName)
 	var subs []SubscriptionInfo
 
 	pager := ac.NewListSubscriptionsPager(topicName, nil)
@@ -204,6 +210,7 @@ func ListSubscriptions(c *conn.SBConnection, topicName string) ([]SubscriptionIn
 			return nil, fmt.Errorf("listing subscriptions for %s: %w", topicName, err)
 		}
 		for _, sp := range page.Subscriptions {
+			gologger.Verbose().Msgf("Discovered subscription: %s (Topic: %s)", sp.SubscriptionName, topicName)
 			rp, err := ac.GetSubscriptionRuntimeProperties(ctx, topicName, sp.SubscriptionName, nil)
 			if err != nil {
 				continue

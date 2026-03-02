@@ -10,6 +10,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus"
 	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus/admin"
+	"github.com/projectdiscovery/gologger"
 )
 
 type Config struct {
@@ -41,6 +42,7 @@ var testConnectionFunc = (*SBConnection).TestConnection
 func (c *SBConnection) Validate() error {
 	// A connection string is fully self-contained.
 	if c.Config.ConnString != "" {
+		gologger.Verbose().Msg("Validating connection using explicit Connection String")
 		return testConnectionFunc(c)
 	}
 
@@ -52,12 +54,15 @@ func (c *SBConnection) Validate() error {
 	}
 
 	if c.Config.SASKeyName != "" && c.Config.SASKey != "" {
+		gologger.Verbose().Msg("Validating connection using SAS Token Policy")
 		return testConnectionFunc(c)
 	}
 	if c.Config.ClientID != "" && c.Config.ClientSecret != "" && c.Config.TenantID != "" {
+		gologger.Verbose().Msg("Validating connection using strict AAD Service Principal")
 		return testConnectionFunc(c)
 	}
 	if c.Config.DefaultCred {
+		gologger.Verbose().Msg("Validating connection using Default Azure Credential chain")
 		return testConnectionFunc(c)
 	}
 
@@ -108,10 +113,12 @@ func (c *SBConnection) TestConnection() error {
 		// For now, if we got a 401 from admin, but our connection *is* a SAS token or valid string,
 		// we assume the connection works for *something* (the target entity).
 		if client != nil {
+			gologger.Verbose().Msgf("Successfully connected with fallback client for entity-specific SAS token!")
 			return nil
 		}
 	}
 
+	gologger.Verbose().Msgf("Connection test failed entirely (Admin error: %v)", err)
 	return fmt.Errorf("failed to connect to service bus: %w", err)
 }
 
@@ -124,7 +131,9 @@ func (c *SBConnection) FQNS() string {
 	if strings.Contains(ns, ".servicebus.windows.net") {
 		return ns
 	}
-	return ns + ".servicebus.windows.net"
+	fqns := ns + ".servicebus.windows.net"
+	gologger.Verbose().Msgf("Resolved FQNS: %s", fqns)
+	return fqns
 }
 
 func (c *SBConnection) buildConnectionString() string {

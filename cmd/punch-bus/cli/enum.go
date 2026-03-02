@@ -44,7 +44,8 @@ var enumNamespacesCmd = &cobra.Command{
 			if res.StatusCode != 0 {
 				extra += fmt.Sprintf("  [HTTP %d]", res.StatusCode)
 			}
-			color.Green("\n  FOUND: %s%s", res.FQDN, extra)
+
+			gologger.Info().Msgf("FOUND: %s%s", res.FQDN, extra)
 		}
 
 		foundNS, err := enumns.EnumerateNamespaces(

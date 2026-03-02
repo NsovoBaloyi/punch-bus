@@ -8,6 +8,7 @@ import (
 	conn "github.com/NsovoBaloyi/punch-bus/pkg/connection"
 	"github.com/fatih/color"
 	"github.com/projectdiscovery/gologger"
+	"github.com/projectdiscovery/gologger/levels"
 	"github.com/spf13/cobra"
 )
 
@@ -40,6 +41,10 @@ var rootCmd = &cobra.Command{
 	Long:          "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
 	SilenceErrors: true,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		if verbose {
+			gologger.DefaultLogger.SetMaxLevel(levels.LevelVerbose)
+		}
+
 		// Env fallbacks (checked after flag parsing)
 		if v := os.Getenv("AZURE_SB_CONNECTION_STRING"); v != "" && connString == "" {
 			connString = v
