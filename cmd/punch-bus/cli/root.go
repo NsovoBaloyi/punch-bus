@@ -35,10 +35,10 @@ ______  __ __  ____   ____ |  |__          \_ |__  __ __  ______
 `, globals.PUNCH_BUS_VERSION)
 
 var rootCmd = &cobra.Command{
-	Use:           "punch-bus",
-	Version:       globals.PUNCH_BUS_VERSION,
-	Short:         "A small utility to test Azure Service Bus",
-	Long:          "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
+	Use:     "punch-bus",
+	Version: globals.PUNCH_BUS_VERSION,
+	Short:   "A small utility to test Azure Service Bus",
+	//Long:          "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
 	SilenceErrors: true,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		if verbose {
