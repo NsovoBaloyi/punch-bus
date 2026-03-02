@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/NsovoBaloyi/punch-bus/globals"
@@ -22,24 +23,23 @@ var (
 	verbose      bool
 )
 
-const banner = `
+var banner = fmt.Sprintf(`
                            .__             ___.
 ______  __ __  ____   ____ |  |__          \_ |__  __ __  ______
 \____ \|  |  \/    \_/ ___\|  |  \   ______ | __ \|  |  \/  ___/
 |  |_> >  |  /   |  \  \___|   Y  \ /_____/ | \_\ \  |  /\___ \
 |   __/|____/|___|  /\___  >___|  /         |___  /____//____  >
 |__|              \/     \/     \/              \/           \/
-	    A small utility to test Azure Service Bus`
+	    	    	    v%s
+`, globals.PUNCH_BUS_VERSION)
 
 var rootCmd = &cobra.Command{
-	Use:     "punch-bus",
-	Version: globals.PUNCH_BUS_VERSION,
-	Short:   "A small utility to test Azure Service Bus",
-	Long:    "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
+	Use:           "punch-bus",
+	Version:       globals.PUNCH_BUS_VERSION,
+	Short:         "A small utility to test Azure Service Bus",
+	Long:          "punch-bus is a small utility inspired by punch-q, designed to support security testing on Azure Service Bus.",
+	SilenceErrors: true,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
-		red := color.New(color.FgGreen, color.Bold)
-		red.Println(banner)
-
 		// Env fallbacks (checked after flag parsing)
 		if v := os.Getenv("AZURE_SB_CONNECTION_STRING"); v != "" && connString == "" {
 			connString = v
@@ -54,12 +54,16 @@ var rootCmd = &cobra.Command{
 			clientSecret = v
 		}
 	},
-	/*RunE: func(cmd *cobra.Command, args []string) error {
-		return cmd.Usage()
-	},*/
+	Run: func(cmd *cobra.Command, args []string) {
+		cmd.Help()
+	},
 }
 
 func Execute() error {
+	if len(os.Args) == 1 || (len(os.Args) > 1 && os.Args[1] != "completion" && os.Args[1] != "__complete") {
+		red := color.New(color.FgGreen, color.Bold)
+		red.Println(banner)
+	}
 	return rootCmd.Execute()
 }
 
